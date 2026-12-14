@@ -1,0 +1,13 @@
+{
+  "name": "onecoding",
+  "version": "0.2.0",
+  "private": true,
+  "description": "OneCoding standalone clinical medical coding system (React + Ant Design / Flask / MySQL)",
+  "scripts": {
+    "install:frontend": "npm --prefix frontend install",
+    "build": "npm --prefix frontend run build",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "start": "python -m backend.app",
+    "smoke": "python scripts/smoke_test.py"
+  }
+}

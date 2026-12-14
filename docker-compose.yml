@@ -1,0 +1,39 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-onecoding_root}
+      MYSQL_DATABASE: ${ONECODING_DB_NAME:-onecoding}
+      MYSQL_USER: ${ONECODING_DB_USER:-onecoding}
+      MYSQL_PASSWORD: ${ONECODING_DB_PASSWORD:-onecoding_pass}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    environment:
+      ONECODING_DB_HOST: mysql
+      ONECODING_DB_PORT: "3306"
+      ONECODING_DB_USER: ${ONECODING_DB_USER:-onecoding}
+      ONECODING_DB_PASSWORD: ${ONECODING_DB_PASSWORD:-onecoding_pass}
+      ONECODING_DB_NAME: ${ONECODING_DB_NAME:-onecoding}
+      ONECODING_COOKIE_SECURE: ${ONECODING_COOKIE_SECURE:-0}
+      HOST: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
