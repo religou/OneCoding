@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Collapse, Empty, Spin, message } from 'antd';
+import { Alert, Button, Card, Collapse, Descriptions, Empty, Flex, Space, Typography, message } from 'antd';
 import { api } from '../api.js';
 import { useApp } from '../AppContext.js';
 import { ACTION_LABELS, fmtDate } from '../constants.js';
-import { Banner, ErrorAlert, PageHeader, SoftTag } from '../common.jsx';
+import { ErrorAlert, LoadingBlock, PageHeader, SoftTag } from '../common.jsx';
+
+function JsonBlock({ value }) {
+  return (
+    <Typography.Paragraph
+      copyable
+      code
+      style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto', marginBottom: 0 }}
+    >
+      {JSON.stringify(value, null, 2)}
+    </Typography.Paragraph>
+  );
+}
 
 export default function Audit() {
   const { studyId } = useApp();
@@ -39,9 +51,7 @@ export default function Audit() {
     message.success('已发起导出，导出操作已写入审计日志');
   };
 
-  if (loading && !data) {
-    return <div className="content-loading"><Spin size="small" /> 加载中…</div>;
-  }
+  if (loading && !data) return <LoadingBlock />;
   if (error && !data) return <ErrorAlert error={error} />;
   if (!data) return null;
 
@@ -51,40 +61,53 @@ export default function Audit() {
   const items = entries.map((e) => ({
     key: String(e.id),
     label: (
-      <div className="audit-summary">
-        <span className="hash">#{e.id}</span>
-        <SoftTag color="default">{ACTION_LABELS[e.action] || e.action}</SoftTag>
-        <strong>{e.actorName || 'system'}</strong>
-        <span className="muted small">{e.entityType || ''}{e.entityId ? ` #${e.entityId}` : ''}</span>
-        {e.reason ? <span className="muted small">· {String(e.reason).slice(0, 80)}</span> : null}
-        <span className="spacer" />
-        <span className="muted small nowrap">{fmtDate(e.createdAt)}</span>
-      </div>
+      <Flex justify="space-between" align="center" gap={8} wrap="wrap">
+        <Space wrap size={8}>
+          <Typography.Text code>#{e.id}</Typography.Text>
+          <SoftTag color="default">{ACTION_LABELS[e.action] || e.action}</SoftTag>
+          <Typography.Text strong>{e.actorName || 'system'}</Typography.Text>
+          <Typography.Text type="secondary">
+            {e.entityType || ''}{e.entityId ? ` #${e.entityId}` : ''}
+          </Typography.Text>
+          {e.reason ? (
+            <Typography.Text type="secondary">
+              · {String(e.reason).slice(0, 80)}
+            </Typography.Text>
+          ) : null}
+        </Space>
+        <Typography.Text type="secondary" style={{ whiteSpace: 'nowrap' }}>
+          {fmtDate(e.createdAt)}
+        </Typography.Text>
+      </Flex>
     ),
     children: (
-      <div className="audit-detail">
-        <div className="detail-grid">
-          <div><div className="k">prev_hash</div><div className="hash">{e.prevHash}</div></div>
-          <div><div className="k">hash</div><div className="hash">{e.hash}</div></div>
-        </div>
+      <Space direction="vertical" size={10} style={{ width: '100%' }}>
+        <Descriptions size="small" column={1} bordered>
+          <Descriptions.Item label="prev_hash">
+            <Typography.Text code style={{ wordBreak: 'break-all' }}>{e.prevHash}</Typography.Text>
+          </Descriptions.Item>
+          <Descriptions.Item label="hash">
+            <Typography.Text code style={{ wordBreak: 'break-all' }}>{e.hash}</Typography.Text>
+          </Descriptions.Item>
+        </Descriptions>
         {e.before !== null && e.before !== undefined ? (
-          <div>
-            <div className="muted small">before</div>
-            <div className="audit-pre">{JSON.stringify(e.before, null, 2)}</div>
-          </div>
+          <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            <Typography.Text type="secondary">before</Typography.Text>
+            <JsonBlock value={e.before} />
+          </Space>
         ) : null}
         {e.after !== null && e.after !== undefined ? (
-          <div>
-            <div className="muted small">after</div>
-            <div className="audit-pre">{JSON.stringify(e.after, null, 2)}</div>
-          </div>
+          <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            <Typography.Text type="secondary">after</Typography.Text>
+            <JsonBlock value={e.after} />
+          </Space>
         ) : null}
-      </div>
+      </Space>
     ),
   }));
 
   return (
-    <div>
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <PageHeader
         title="审计追踪"
         subtitle="append-only 哈希链（SHA-256），数据库触发器禁止更新/删除审计记录"
@@ -95,28 +118,38 @@ export default function Audit() {
           </>
         )}
       />
-      <div style={{ marginBottom: 14 }}>
-        {chain.valid ? (
-          <Banner type="success">
-            <strong>审计链校验通过</strong> · 全局记录数 {chain.count} · 链头哈希 <span className="hash">{chain.headHash || '-'}</span>
-          </Banner>
-        ) : (
-          <Banner type="danger">
-            <strong>审计链校验失败</strong> · 断开位置 #{chain.brokenAt || '-'} · {chain.reason || '未知'}
-          </Banner>
-        )}
-      </div>
+      {chain.valid ? (
+        <Alert
+          type="success"
+          showIcon
+          message={(
+            <Space wrap>
+              <Typography.Text strong>审计链校验通过</Typography.Text>
+              <Typography.Text>全局记录数 {chain.count}</Typography.Text>
+              <Typography.Text>
+                链头哈希 <Typography.Text code>{chain.headHash || '-'}</Typography.Text>
+              </Typography.Text>
+            </Space>
+          )}
+        />
+      ) : (
+        <Alert
+          type="error"
+          showIcon
+          message={<Typography.Text strong>审计链校验失败</Typography.Text>}
+          description={`断开位置 #${chain.brokenAt || '-'} · ${chain.reason || '未知'}`}
+        />
+      )}
       <Card
-        className="oc-card"
         title="本研究审计条目"
-        extra={<span className="muted small">最近 {entries.length} 条（倒序）</span>}
+        extra={<Typography.Text type="secondary">最近 {entries.length} 条（倒序）</Typography.Text>}
       >
         {entries.length ? (
-          <Collapse items={items} bordered={false} className="audit-collapse" />
+          <Collapse items={items} bordered={false} />
         ) : (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无审计记录" />
         )}
       </Card>
-    </div>
+    </Space>
   );
 }

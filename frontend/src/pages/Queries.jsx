@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Input, Modal, Select, Table, message } from 'antd';
+import { Button, Card, Empty, Form, Input, Modal, Select, Space, Table, Typography, message } from 'antd';
 import { api, formatApiError } from '../api.js';
 import { useApp } from '../AppContext.js';
 import { FORM_LABELS, QUERY_STATUS_LABELS, fmtDate } from '../constants.js';
@@ -103,24 +103,24 @@ export default function Queries() {
     {
       title: '质疑编号',
       key: 'no',
-      width: 110,
+      width: 130,
       render: (_, q) => (
-        <>
-          <span className="mono nowrap">{q.query_no || `Q-${q.id}`}</span>
-          <div className="muted small">{fmtDate(q.created_at)}</div>
-        </>
+        <Space direction="vertical" size={0}>
+          <Typography.Text code>{q.query_no || `Q-${q.id}`}</Typography.Text>
+          <Typography.Text type="secondary">{fmtDate(q.created_at)}</Typography.Text>
+        </Space>
       ),
     },
     {
       title: '术语',
       key: 'term',
-      width: 180,
+      width: 190,
       render: (_, q) => (
-        <>
-          <span className="mono">{q.record_key}</span>
-          <div>{q.verbatim}</div>
-          <div className="muted small">{FORM_LABELS[q.form] || q.form}</div>
-        </>
+        <Space direction="vertical" size={0}>
+          <Typography.Text code>{q.record_key}</Typography.Text>
+          <Typography.Text>{q.verbatim}</Typography.Text>
+          <Typography.Text type="secondary">{FORM_LABELS[q.form] || q.form}</Typography.Text>
+        </Space>
       ),
     },
     {
@@ -128,29 +128,29 @@ export default function Queries() {
       key: 'type',
       width: 140,
       render: (_, q) => (
-        <>
-          {q.query_type || '-'}
-          <div className="muted small">{q.reason_code || '-'}</div>
-        </>
+        <Space direction="vertical" size={0}>
+          <Typography.Text>{q.query_type || '-'}</Typography.Text>
+          <Typography.Text type="secondary">{q.reason_code || '-'}</Typography.Text>
+        </Space>
       ),
     },
     {
       title: '质疑内容与答复',
       key: 'content',
       render: (_, q) => (
-        <>
-          <div>{q.message}</div>
+        <Space direction="vertical" size={6} style={{ width: '100%' }}>
+          <Typography.Text>{q.message}</Typography.Text>
           {q.answer_text ? (
-            <div className="banner success" style={{ marginTop: 6 }}>
+            <Banner type="success">
               答复（{q.answered_by_name || '-'} · {fmtDate(q.answered_at)}）：{q.answer_text}
-            </div>
+            </Banner>
           ) : null}
           {q.close_comment ? (
-            <div className="muted small" style={{ marginTop: 4 }}>
+            <Typography.Text type="secondary">
               关闭说明：{q.close_comment}（{q.closed_by_name || '-'}）
-            </div>
+            </Typography.Text>
           ) : null}
-        </>
+        </Space>
       ),
     },
     {
@@ -158,28 +158,28 @@ export default function Queries() {
       key: 'status',
       width: 110,
       render: (_, q) => (
-        <>
+        <Space direction="vertical" size={2}>
           <QueryStatusTag status={q.status} />
-          <div className="muted small">{q.created_by_name || ''}</div>
-        </>
+          <Typography.Text type="secondary">{q.created_by_name || ''}</Typography.Text>
+        </Space>
       ),
     },
     {
       title: '操作',
       key: 'actions',
-      width: 170,
+      width: 180,
       render: (_, q) => {
-        if (!canAct) return <span className="muted small">只读</span>;
+        if (!canAct) return <Typography.Text type="secondary">只读</Typography.Text>;
         return (
-          <div className="pill-row">
+          <Space wrap size={6}>
             {['open', 'answered'].includes(q.status) ? (
               <Button size="small" onClick={() => openAnswer(q)}>{q.status === 'open' ? '录入答复' : '修改答复'}</Button>
             ) : null}
             {q.status === 'answered' ? (
               <Button size="small" type="primary" onClick={() => openClose(q)}>关闭质疑</Button>
             ) : null}
-            {q.status === 'closed' ? <span className="muted small">已关闭</span> : null}
-          </div>
+            {q.status === 'closed' ? <Typography.Text type="secondary">已关闭</Typography.Text> : null}
+          </Space>
         );
       },
     },
@@ -190,31 +190,39 @@ export default function Queries() {
       <PageHeader
         title="质疑管理"
         subtitle="研究中心澄清类质疑：答复 → 关闭；关闭时可将修正原文回写并触发重新预编码"
-        extra={<Button onClick={() => navigate('/workbench')}>返回工作台</Button>}
+        extra={<Button onClick={() => navigate(`/workbench/${studyId}`)}>返回工作台</Button>}
       />
 
-      <div className="card filter-bar">
-        <div className="filter-field" style={{ maxWidth: 240 }}>
-          <div className="field-label">状态</div>
-          <Select value={status} onChange={setStatus} options={STATUS_OPTIONS} style={{ width: '100%' }} />
-        </div>
-      </div>
+      <Card size="small" style={{ marginBottom: 16 }}>
+        <Form layout="inline">
+          <Form.Item label="状态" style={{ marginBottom: 0 }}>
+            <Select value={status} onChange={setStatus} options={STATUS_OPTIONS} style={{ width: 200 }} />
+          </Form.Item>
+        </Form>
+      </Card>
 
       {error ? <ErrorAlert error={error} /> : null}
 
-      <Card className="oc-card" styles={{ body: { padding: 0 } }}>
+      <Card styles={{ body: { padding: 0 } }}>
         <Table
           rowKey="id"
           size="small"
           loading={loading}
           columns={columns}
           dataSource={queries}
+          scroll={{ x: 1100 }}
           pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }}
           locale={{
             emptyText: (
-              <div className="empty">
-                <strong>暂无质疑</strong>可在编码工作台对描述不清的术语发起质疑。
-              </div>
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={(
+                  <Space direction="vertical" size={2}>
+                    <Typography.Text strong>暂无质疑</Typography.Text>
+                    <Typography.Text type="secondary">可在编码工作台对描述不清的术语发起质疑。</Typography.Text>
+                  </Space>
+                )}
+              />
             ),
           }}
         />
@@ -231,22 +239,27 @@ export default function Queries() {
         ]}
       >
         {answerTarget ? (
-          <div className="modal-stack">
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Banner type="neutral">
-              术语 <b>{answerTarget.record_key}</b>「{answerTarget.verbatim}」<br />
-              质疑内容：{answerTarget.message}
+              <Space direction="vertical" size={2}>
+                <Typography.Text>
+                  术语 <Typography.Text strong>{answerTarget.record_key}</Typography.Text>「{answerTarget.verbatim}」
+                </Typography.Text>
+                <Typography.Text>质疑内容：{answerTarget.message}</Typography.Text>
+              </Space>
             </Banner>
-            <div>
-              <div className="field-label">中心答复</div>
-              <Input.TextArea
-                rows={4}
-                value={answerText}
-                onChange={(e) => setAnswerText(e.target.value)}
-                placeholder="录入研究中心对质疑的答复…"
-              />
-            </div>
+            <Form layout="vertical" requiredMark={false}>
+              <Form.Item label="中心答复" style={{ marginBottom: 0 }}>
+                <Input.TextArea
+                  rows={4}
+                  value={answerText}
+                  onChange={(e) => setAnswerText(e.target.value)}
+                  placeholder="录入研究中心对质疑的答复…"
+                />
+              </Form.Item>
+            </Form>
             <FormError message={answerError} />
-          </div>
+          </Space>
         ) : null}
       </Modal>
 
@@ -261,33 +274,38 @@ export default function Queries() {
         ]}
       >
         {closeTarget ? (
-          <div className="modal-stack">
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Banner type="neutral">
-              术语 <b>{closeTarget.record_key}</b>「{closeTarget.verbatim}」<br />
-              答复：{closeTarget.answer_text || '-'}
+              <Space direction="vertical" size={2}>
+                <Typography.Text>
+                  术语 <Typography.Text strong>{closeTarget.record_key}</Typography.Text>「{closeTarget.verbatim}」
+                </Typography.Text>
+                <Typography.Text>答复：{closeTarget.answer_text || '-'}</Typography.Text>
+              </Space>
             </Banner>
-            <Banner type="warn">
-              <strong>关闭后：</strong>该术语当前正式编码（如有）将被标记为失效（invalid），术语回到“待编码”并自动重新预编码；如回写新原文，将以新原文重新匹配。
+            <Banner type="neutral">
+              <Typography.Text strong>关闭后：</Typography.Text>
+              该术语当前正式编码（如有）将被标记为失效（invalid），术语回到“待编码”并自动重新预编码；如回写新原文，将以新原文重新匹配。
             </Banner>
-            <div>
-              <div className="field-label">关闭说明</div>
-              <Input.TextArea
-                rows={3}
-                value={closeComment}
-                onChange={(e) => setCloseComment(e.target.value)}
-                placeholder="例如：中心已确认术语含义，按规范名称编码"
-              />
-            </div>
-            <div>
-              <div className="field-label">回写修正原文（可选）</div>
-              <Input
-                value={closeNewVerbatim}
-                onChange={(e) => setCloseNewVerbatim(e.target.value)}
-                placeholder={`留空表示保持原文：${closeTarget.verbatim}`}
-              />
-            </div>
+            <Form layout="vertical" requiredMark={false}>
+              <Form.Item label="关闭说明">
+                <Input.TextArea
+                  rows={3}
+                  value={closeComment}
+                  onChange={(e) => setCloseComment(e.target.value)}
+                  placeholder="例如：中心已确认术语含义，按规范名称编码"
+                />
+              </Form.Item>
+              <Form.Item label="回写修正原文（可选）" style={{ marginBottom: 0 }}>
+                <Input
+                  value={closeNewVerbatim}
+                  onChange={(e) => setCloseNewVerbatim(e.target.value)}
+                  placeholder={`留空表示保持原文：${closeTarget.verbatim}`}
+                />
+              </Form.Item>
+            </Form>
             <FormError message={closeError} />
-          </div>
+          </Space>
         ) : null}
       </Modal>
     </div>

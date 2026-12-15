@@ -17,7 +17,8 @@ OneCoding 是面向申办方 / CRO 的多用户、B/S 架构临床试验医学�
 主要特性：
 
 - **词典管理**：MedDRA 与 WHO Drug 词典数据、分层浏览与关键词检索
-- **术语队列与工作台**：按状态 / 词典 / 关键词筛选队列；同义词与精确匹配建议；词典检索；人工编码；编码质疑；键盘快捷键
+- **官方词典管理**：系统管理员查看当前租户全部词典版本（类型、版本、语种、名称、术语数、创建人、创建时间），支持按类型 / 语种 / 版本关键词筛选并分页展示（每页 20 条）
+- **术语队列与工作台**：编码工作台先展示参加的研究列表（每页 20 条），点击研究进入该项目工作台；顶部工具条用于返回研究列表、切换当前研究与导入术语；术语队列以表格展示研究代码、研究中心编号、受试者代码、访视名称、表名称、序号、逐词术语、低位语 / 首选语 / 高位语 / 高位组语及代码、系统器官分类、主 SOC 编码、质疑描述、词典名称 / 版本 / 语种、修改时间、编码来源、子表序号、术语录入日期、是否拆分等列，支持按状态 / 表单 / 关键词筛选分页（每页 20 条）；点击具体行弹出该条术语详情弹窗，在弹窗内完成预编码建议确认、词典检索、人工编码、多级复核、编码质疑与 AI 辅助；提交操作后弹窗保持打开并同步刷新内容与表格行；弹窗内支持 J / K 切换上一条 / 下一条、A 采纳首选、Q 发起质疑、Esc 关闭
 - **AI 辅助编码**：术语入库后异步预生成候选建议，受词典候选集约束；支持在管理页配置 OpenAI 兼容接口（Base URL / Model / API Key），未配置时回退到本地启发式规则
 - **多级复核与电子签名**：按研究配置复核层级（编码员 → 复核员 → 医学审核 → 申办方审批）；修正已复核结果需重新电子签名并记录原因
 - **编码质疑**：发起、答复与关闭质疑，支持导出质疑清单
@@ -26,6 +27,7 @@ OneCoding 是面向申办方 / CRO 的多用户、B/S 架构临床试验医学�
 - **报表与导出**：编码结果、Unique Terms、质疑清单、SOC 汇总、审计日志、同义词表等 CSV 导出
 - **审计与合规**：操作日志哈希链校验，记录词典版本、同义词表版本、规则库与模型版本
 - **角色权限**：7 类角色（编码员、复核员、医学审核员、申办方审批人、研究管理员、系统管理员、只读用户）基于角色的访问控制
+- **登录验证码**：登录表单要求填写服务端生成的一次性图形验证码，防自动化登录且离线可用
 - **开箱即用**：后端启动时自动初始化数据库结构并写入演示数据与账号
 
 ## 技术栈
@@ -48,9 +50,10 @@ backend/                 Flask 应用
   seed.py                演示研究与种子数据
   audit.py               审计日志与哈希链
   security.py            密码哈希、会话与 Cookie
+  captcha.py             图形验证码生成、挑战存储与一次性校验
   config.py              环境变量配置解析
 frontend/                React + Ant Design 前端
-  src/pages/             登录、概览、工作台、术语、词典、质疑、同义词、报表、审计、研究配置、AI 设置
+  src/pages/             登录、概览、工作台、词典、质疑、同义词、报表、审计、研究配置、AI 设置
 scripts/
   smoke_test.py          端到端冒烟测试（临时数据库，自动清理）
 doc/
@@ -66,17 +69,27 @@ docker-compose.yml      MySQL 8.0 + 应用编排
 - [用户需求规格说明书（URS）](doc/URS_医学编码系统.md)
 - [医学编码系统市场调研](doc/医学编码系统市场调研.md)
 
-前端页面路由：`/dashboard`、`/workbench`、`/terms`、`/dictionary`、`/queries`、`/synonyms`、`/reports`、`/audit`、`/study`、`/ai`（仅管理员）。
+前端页面路由：`/dashboard`、`/workbench`（含 `/workbench/:studyId`）、`/dictionary`、`/dictionaries`（仅管理员）、`/queries`、`/synonyms`、`/reports`、`/audit`、`/study`、`/ai`（仅管理员）；旧地址 `/terms` 会重定向到当前研究的编码工作台。
 
 REST API 统一挂载在 `/api` 下，需登录后以会话 Cookie 访问，主要包括：
 
-- 认证：`POST /api/login`、`POST /api/logout`、`GET /api/me`
+- 认证：`GET /api/captcha`、`POST /api/login`（需携带验证码）、`POST /api/logout`、`GET /api/me`
 - 研究与队列：`GET/PUT /api/studies/<id>`、`GET /api/studies/<id>/summary`、`POST /api/studies/<id>/lock|unlock`、`GET /api/studies/<id>/terms`、`POST /api/studies/<id>/terms/import`
 - 术语处理：`GET /api/terms/<id>`、`POST /api/terms/<id>/precode`、`GET /api/terms/<id>/suggestion`、`POST /api/terms/<id>/code`、`POST /api/terms/<id>/review`、`POST /api/terms/<id>/query`、`POST /api/terms/<id>/assistant`
-- 词典：`GET /api/dictionaries`、`GET /api/studies/<id>/dictionary/search`
+- 词典：`GET /api/dictionaries`（仅管理员，官方词典版本列表）、`GET /api/studies/<id>/dictionary/search`
 - 质疑与同义词：`GET /api/studies/<id>/queries`、`POST /api/queries/<id>/answer|close`、`GET/POST /api/studies/<id>/synonyms`、`POST /api/synonyms/<id>/approve|disable`
 - 报表与审计：`GET /api/studies/<id>/reports/summary`、`GET /api/studies/<id>/reports/export?type=...`、`GET /api/studies/<id>/audit`
 - 系统设置：`GET/PUT /api/settings/ai`（仅管理员，API Key 不回显）
+
+## 登录验证码
+
+登录页启用了服务端校验的图形验证码，始终开启且无关闭开关：
+
+- `GET /api/captcha` 返回 `{ "ok": true, "captchaId": "...", "image": "data:image/svg+xml;base64,..." }`；验证码为 4 位字母数字（排除易混淆字符），大小写不敏感，有效期 5 分钟。
+- `POST /api/login` 请求体必须在 `username`、`password` 之外携带 `captchaId` 与 `captchaCode`；服务端先校验并消费验证码，再校验用户名密码。
+- 验证码挑战存储在 `captcha_challenges` 表中，每次校验无论成功失败都会立即消费作废；点击图片或刷新按钮会生成新挑战并使旧挑战失效。
+- 验证码缺失、错误或过期返回 HTTP 400 与“验证码错误或已过期，请刷新后重试”；登录失败后前端自动刷新验证码。
+- 验证码图片由后端纯 Python 生成 SVG，不依赖外部服务或第三方图像库，离线部署可用。
 
 ## 环境要求
 
@@ -170,7 +183,7 @@ npm --prefix frontend run dev
 
 ## 演示账号
 
-首次启动自动写入以下账号，登录页可直接使用：
+首次启动自动写入以下演示账号，请在登录页直接输入对应的用户名与密码：
 
 | 用户名      | 密码          | 角色                            |
 | ----------- | ------------- | ------------------------------- |
@@ -183,6 +196,8 @@ npm --prefix frontend run dev
 | `readonly`  | `readonly123` | 只读用户（read_only）           |
 
 > 演示账号仅用于本地体验，部署到实际环境前请修改密码与 `ONECODING_SECRET_KEY`。
+>
+> 当前内置词典为演示数据，不代表正式 MedDRA / WHODrug 授权词典内容；仅用于流程验证，不可用于真实临床试验编码，正式使用前须导入已授权词典并通过验证。
 
 ## 测试
 

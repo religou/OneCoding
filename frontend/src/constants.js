@@ -130,8 +130,8 @@ export const ACTION_LABELS = {
 export const VIEW_TITLES = {
   dashboard: '工作概览',
   workbench: '编码工作台',
-  terms: '术语队列',
   dictionary: '词典检索',
+  dictionaries: '官方词典管理',
   queries: '质疑管理',
   synonyms: '同义词管理',
   reports: '报表与导出',

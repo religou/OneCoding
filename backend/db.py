@@ -50,6 +50,17 @@ SCHEMA = [
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
     """
+    CREATE TABLE IF NOT EXISTS captcha_challenges (
+      id VARCHAR(64) PRIMARY KEY,
+      code VARCHAR(8) NOT NULL,
+      ip VARCHAR(120),
+      created_at VARCHAR(32) NOT NULL,
+      expires_at VARCHAR(32) NOT NULL,
+      consumed_at VARCHAR(32),
+      KEY idx_captcha_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """,
+    """
     CREATE TABLE IF NOT EXISTS dictionaries (
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
       tenant_id BIGINT NOT NULL,
@@ -58,6 +69,7 @@ SCHEMA = [
       language VARCHAR(40) NOT NULL,
       name VARCHAR(255) NOT NULL,
       source VARCHAR(255),
+      created_by BIGINT NULL,
       is_demo TINYINT NOT NULL DEFAULT 0,
       created_at VARCHAR(32) NOT NULL,
       KEY idx_dictionaries_tenant (tenant_id),
@@ -412,6 +424,14 @@ def init_schema():
         with conn.cursor() as cur:
             for statement in SCHEMA:
                 cur.execute(statement)
+            cur.execute("SHOW COLUMNS FROM dictionaries LIKE 'created_by'")
+            if cur.fetchone() is None:
+                cur.execute('ALTER TABLE dictionaries ADD COLUMN created_by BIGINT NULL AFTER source')
+                cur.execute(
+                    "UPDATE dictionaries SET created_by = "
+                    "(SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1) "
+                    'WHERE created_by IS NULL'
+                )
         _ensure_append_only_triggers(conn)
     finally:
         conn.close()

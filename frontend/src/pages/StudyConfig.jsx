@@ -1,29 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Input, Modal, Select, Spin, message } from 'antd';
+import { Button, Card, Col, Descriptions, Form, Input, List, Modal, Row, Select, Space, Typography, message } from 'antd';
 import { api, formatApiError } from '../api.js';
 import { useApp } from '../AppContext.js';
 import { REVIEW_LEVEL_LABELS } from '../constants.js';
-import { Banner, ESignModal, ErrorAlert, FormError, PageHeader, SoftTag, StudyStatusTag } from '../common.jsx';
+import { Banner, ESignModal, ErrorAlert, FormError, LoadingBlock, PageHeader, SoftTag, StudyStatusTag } from '../common.jsx';
 
 function DictCard({ title, d }) {
   return (
-    <div className="export-card">
-      <h3>{title}</h3>
+    <Card size="small" title={title} style={{ height: '100%' }}>
       {d ? (
-        <div className="kv-list">
-          <div className="row"><span className="k">名称</span><span>{d.name}</span></div>
-          <div className="row"><span className="k">版本</span><span>{d.version}</span></div>
-          <div className="row"><span className="k">语言</span><span>{d.language || '-'}</span></div>
-          <div className="row"><span className="k">来源</span><span>{d.source || '-'}</span></div>
-          <div className="row">
-            <span className="k">数据性质</span>
-            <span>{d.isDemo ? <SoftTag color="orange">演示数据</SoftTag> : <SoftTag color="green">正式授权数据</SoftTag>}</span>
-          </div>
-        </div>
-      ) : <span className="muted">未绑定</span>}
-    </div>
+        <Descriptions size="small" column={1}>
+          <Descriptions.Item label="名称">{d.name}</Descriptions.Item>
+          <Descriptions.Item label="版本">{d.version}</Descriptions.Item>
+          <Descriptions.Item label="语言">{d.language || '-'}</Descriptions.Item>
+          <Descriptions.Item label="来源">{d.source || '-'}</Descriptions.Item>
+          <Descriptions.Item label="数据性质">
+            {d.isDemo ? <SoftTag color="orange">演示数据</SoftTag> : <SoftTag color="green">正式授权数据</SoftTag>}
+          </Descriptions.Item>
+        </Descriptions>
+      ) : <Typography.Text type="secondary">未绑定</Typography.Text>}
+    </Card>
   );
 }
+
+const LOCK_NOTICES = [
+  '锁库操作须电子签名（重新输入登录密码）并记录审计日志。',
+  '锁库后术语状态统一更新为“已锁定”。',
+  '若存在未完成复核的术语或未关闭质疑，锁库将被拒绝并列出阻塞项。',
+];
 
 export default function StudyConfig() {
   const { studyId, user, refreshMe } = useApp();
@@ -114,104 +118,118 @@ export default function StudyConfig() {
     }
   };
 
-  if (loading && !data) {
-    return <div className="content-loading"><Spin size="small" /> 加载中…</div>;
-  }
+  if (loading && !data) return <LoadingBlock />;
   if (error && !data) return <ErrorAlert error={error} />;
   if (!data) return null;
 
   const levelOptions = (data.reviewLevels || []).map((k) => ({ value: k, label: REVIEW_LEVEL_LABELS[k] || k }));
 
   return (
-    <div>
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <PageHeader
         title="研究配置与锁库"
         meta={(
           <>
             <StudyStatusTag status={s.status} />
-            <span>{s.code} · {s.name}</span>
-            <span>申办方：{s.sponsor || '-'}</span>
+            <Typography.Text type="secondary">{s.code} · {s.name}</Typography.Text>
+            <Typography.Text type="secondary">申办方：{s.sponsor || '-'}</Typography.Text>
           </>
         )}
       />
 
-      <div className="two-col">
-        <Card className="oc-card" title="编码流程配置">
-          {!canManage ? (
-            <div style={{ marginBottom: 10 }}>
-              <Banner type="neutral">仅系统管理员 / 研究管理员可修改研究配置；当前为只读视图。</Banner>
-            </div>
-          ) : null}
-          {['locked', 'closed', 'archived'].includes(s.status) ? (
-            <div style={{ marginBottom: 10 }}>
-              <Banner type="warn">研究已锁库/关闭/归档，配置不可直接修改；如需修改须先解锁。</Banner>
-            </div>
-          ) : null}
-          <div className="form-stack">
-            <div>
-              <div className="field-label">复核层级</div>
-              <Select
-                value={reviewLevel}
-                onChange={setReviewLevel}
-                disabled={!editable}
-                options={levelOptions}
-                style={{ width: '100%' }}
-              />
-            </div>
-            <div className="form-hint">流程顺序固定为：编码 → 复核员复核 →（可选）医学审核 →（可选）申办方审批。已批准记录不受后续配置变更影响。</div>
-            <div>
-              <div className="field-label">AI 模式</div>
-              <Select
-                value={aiMode}
-                onChange={setAiMode}
-                disabled={!editable}
-                style={{ width: '100%' }}
-                options={[
-                  { value: 'suggestion', label: '仅建议（suggestion，默认）' },
-                  { value: 'shadow', label: '影子模式（shadow，不影响正式记录）' },
-                ]}
-              />
-            </div>
-            <Banner type="warn">
-              <strong>自动编码未启用：</strong>按需求 FR-3.21 / OI-10 / OI-12，须完成词典授权、提示词与模型验证、金标准测试及提速效果验收，并通过变更控制后才可启用自动编码。当前所有 AI 结果仅作为建议，必须人工确认。
-            </Banner>
-            {editable ? <div><Button type="primary" loading={saving} onClick={saveConfig}>保存配置</Button></div> : null}
-          </div>
-        </Card>
+      <Row gutter={[16, 16]} align="top">
+        <Col xs={24} lg={13}>
+          <Card title="编码流程配置">
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              {!canManage ? (
+                <Banner type="neutral">仅系统管理员 / 研究管理员可修改研究配置；当前为只读视图。</Banner>
+              ) : null}
+              {['locked', 'closed', 'archived'].includes(s.status) ? (
+                <Banner type="neutral">研究已锁库/关闭/归档，配置不可直接修改；如需修改须先解锁。</Banner>
+              ) : null}
+              <Form layout="vertical" requiredMark={false}>
+                <Form.Item label="复核层级">
+                  <Select
+                    value={reviewLevel}
+                    onChange={setReviewLevel}
+                    disabled={!editable}
+                    options={levelOptions}
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
+                <Typography.Paragraph type="secondary" style={{ marginTop: -16 }}>
+                  流程顺序固定为：编码 → 复核员复核 →（可选）医学审核 →（可选）申办方审批。已批准记录不受后续配置变更影响。
+                </Typography.Paragraph>
+                <Form.Item label="AI 模式">
+                  <Select
+                    value={aiMode}
+                    onChange={setAiMode}
+                    disabled={!editable}
+                    style={{ width: '100%' }}
+                    options={[
+                      { value: 'suggestion', label: '仅建议（suggestion，默认）' },
+                      { value: 'shadow', label: '影子模式（shadow，不影响正式记录）' },
+                    ]}
+                  />
+                </Form.Item>
+              </Form>
+              <Banner type="neutral">
+                <Typography.Text strong>自动编码未启用：</Typography.Text>
+                按需求 FR-3.21 / OI-10 / OI-12，须完成词典授权、提示词与模型验证、金标准测试及提速效果验收，并通过变更控制后才可启用自动编码。当前所有 AI 结果仅作为建议，必须人工确认。
+              </Banner>
+              {editable ? <Button type="primary" loading={saving} onClick={saveConfig}>保存配置</Button> : null}
+            </Space>
+          </Card>
+        </Col>
 
-        <Card className="oc-card" title="研究锁库">
-          <div className="form-stack">
-            <Banner type={locked ? 'info' : 'neutral'}>
-              {locked
-                ? <><strong>研究已锁库。</strong>所有术语处于锁定状态，不可编码、复核或发起质疑；解锁需管理员电子签名并填写理由。</>
-                : <><strong>研究进行中。</strong>锁库前系统执行完整性检查，要求所有术语均已完成复核且无未关闭质疑。</>}
-            </Banner>
-            <ul className="notice-list">
-              <li>锁库操作须电子签名（重新输入登录密码）并记录审计日志。</li>
-              <li>锁库后术语状态统一更新为“已锁定”。</li>
-              <li>若存在未完成复核的术语或未关闭质疑，锁库将被拒绝并列出阻塞项。</li>
-            </ul>
-            {canManage ? (
-              locked ? (
-                <div><Button onClick={openUnlock}>解锁研究…</Button></div>
-              ) : (
-                <div><Button type="primary" onClick={() => setEsignOpen(true)}>执行锁库前检查并锁库…</Button></div>
-              )
-            ) : <div className="muted small">当前角色无权执行锁库/解锁操作。</div>}
-          </div>
-        </Card>
-      </div>
+        <Col xs={24} lg={11}>
+          <Card title="研究锁库">
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Banner type={locked ? 'info' : 'neutral'}>
+                {locked
+                  ? (
+                    <Typography.Text>
+                      <Typography.Text strong>研究已锁库。</Typography.Text>
+                      所有术语处于锁定状态，不可编码、复核或发起质疑；解锁需管理员电子签名并填写理由。
+                    </Typography.Text>
+                  )
+                  : (
+                    <Typography.Text>
+                      <Typography.Text strong>研究进行中。</Typography.Text>
+                      锁库前系统执行完整性检查，要求所有术语均已完成复核且无未关闭质疑。
+                    </Typography.Text>
+                  )}
+              </Banner>
+              <List
+                size="small"
+                split={false}
+                dataSource={LOCK_NOTICES}
+                renderItem={(x) => (
+                  <List.Item style={{ padding: '3px 0' }}>
+                    <Typography.Text type="secondary">• {x}</Typography.Text>
+                  </List.Item>
+                )}
+              />
+              {canManage ? (
+                locked ? (
+                  <Button onClick={openUnlock}>解锁研究…</Button>
+                ) : (
+                  <Button type="primary" onClick={() => setEsignOpen(true)}>执行锁库前检查并锁库…</Button>
+                )
+              ) : <Typography.Text type="secondary">当前角色无权执行锁库/解锁操作。</Typography.Text>}
+            </Space>
+          </Card>
+        </Col>
+      </Row>
 
       <Card
-        className="oc-card"
-        style={{ marginTop: 16 }}
         title="绑定词典"
-        extra={<span className="muted small">正式上线前须导入已授权 MedDRA / WHO Drug 版本并完成验证</span>}
+        extra={<Typography.Text type="secondary">正式上线前须导入已授权 MedDRA / WHO Drug 版本并完成验证</Typography.Text>}
       >
-        <div className="export-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-          <DictCard title="MedDRA" d={s.meddra} />
-          <DictCard title="WHO Drug" d={s.whodrug} />
-        </div>
+        <Row gutter={[12, 12]}>
+          <Col xs={24} md={12}><DictCard title="MedDRA" d={s.meddra} /></Col>
+          <Col xs={24} md={12}><DictCard title="WHO Drug" d={s.whodrug} /></Col>
+        </Row>
       </Card>
 
       <ESignModal
@@ -221,8 +239,12 @@ export default function StudyConfig() {
         onClose={() => setEsignOpen(false)}
         detail={(
           <Banner type="neutral">
-            研究：<b>{s.code} · {s.name}</b><br />
-            系统将检查所有术语是否已复核完成、是否存在未关闭质疑。检查通过后研究状态变为“已锁库”。
+            <Space direction="vertical" size={2}>
+              <Typography.Text>
+                研究：<Typography.Text strong>{s.code} · {s.name}</Typography.Text>
+              </Typography.Text>
+              <Typography.Text>系统将检查所有术语是否已复核完成、是否存在未关闭质疑。检查通过后研究状态变为“已锁库”。</Typography.Text>
+            </Space>
           </Banner>
         )}
         onConfirm={async (password) => {
@@ -246,32 +268,33 @@ export default function StudyConfig() {
           <Button key="ok" type="primary" loading={unlockSubmitting} onClick={submitUnlock}>签署并解锁</Button>,
         ]}
       >
-        <div className="modal-stack">
-          <Banner type="warn">
-            <strong>解锁研究：</strong>{s.code} · {s.name}。解锁后状态为“已锁定”的术语将恢复为“已复核”，可继续修改/质疑；操作须填写理由并电子签名。
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Banner type="neutral">
+            <Typography.Text strong>解锁研究：</Typography.Text>
+            {s.code} · {s.name}。解锁后状态为“已锁定”的术语将恢复为“已复核”，可继续修改/质疑；操作须填写理由并电子签名。
           </Banner>
-          <div>
-            <div className="field-label">解锁理由</div>
-            <Input.TextArea
-              rows={3}
-              value={unlockReason}
-              onChange={(e) => setUnlockReason(e.target.value)}
-              placeholder="请填写解锁原因（必填）"
-            />
-          </div>
-          <div>
-            <div className="field-label">登录密码</div>
-            <Input.Password
-              value={unlockPassword}
-              onChange={(e) => setUnlockPassword(e.target.value)}
-              onPressEnter={submitUnlock}
-              autoComplete="current-password"
-              placeholder="电子签名密码确认"
-            />
-          </div>
+          <Form layout="vertical" requiredMark={false}>
+            <Form.Item label="解锁理由">
+              <Input.TextArea
+                rows={3}
+                value={unlockReason}
+                onChange={(e) => setUnlockReason(e.target.value)}
+                placeholder="请填写解锁原因（必填）"
+              />
+            </Form.Item>
+            <Form.Item label="登录密码" style={{ marginBottom: 0 }}>
+              <Input.Password
+                value={unlockPassword}
+                onChange={(e) => setUnlockPassword(e.target.value)}
+                onPressEnter={submitUnlock}
+                autoComplete="current-password"
+                placeholder="电子签名密码确认"
+              />
+            </Form.Item>
+          </Form>
           <FormError message={unlockError} />
-        </div>
+        </Space>
       </Modal>
-    </div>
+    </Space>
   );
 }

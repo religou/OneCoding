@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Input, Modal, Tag } from 'antd';
+import { Alert, Button, Flex, Form, Input, Modal, Space, Spin, Tag, Typography } from 'antd';
 import { formatApiError } from './api.js';
 import {
   QUERY_STATUS_LABELS,
@@ -33,11 +33,7 @@ const QUERY_COLORS = { open: 'red', answered: 'blue', closed: 'default' };
 const SYN_COLORS = { draft: 'orange', active: 'green', disabled: 'default' };
 
 export function SoftTag({ color = 'default', children }) {
-  return (
-    <Tag color={color} bordered={false} className="oc-tag">
-      {children}
-    </Tag>
-  );
+  return <Tag color={color}>{children}</Tag>;
 }
 
 export function TermStatusTag({ status }) {
@@ -60,60 +56,75 @@ export function SynStatusTag({ status }) {
   return <SoftTag color={SYN_COLORS[status] || 'default'}>{SYN_STATUS_LABELS[status] || status}</SoftTag>;
 }
 
+const ALERT_TYPES = {
+  info: 'info',
+  warn: 'warning',
+  danger: 'error',
+  success: 'success',
+  neutral: 'info',
+};
+
 export function Banner({ type = 'neutral', children }) {
-  const cls = type === 'info' ? 'info' : type === 'warn' ? 'warn' : type === 'danger' ? 'danger' : type === 'success' ? 'success' : 'neutral';
-  return <div className={`banner ${cls}`}>{children}</div>;
+  return (
+    <Alert
+      type={ALERT_TYPES[type] || 'info'}
+      showIcon={type !== 'neutral'}
+      message={children}
+    />
+  );
 }
 
 export function FormError({ message }) {
   if (!message) return null;
-  return <div className="form-error">{message}</div>;
+  return <Alert type="error" showIcon message={message} />;
 }
 
 export function PageHeader({ title, subtitle, meta, extra }) {
   return (
-    <div className="page-head">
-      <div>
-        <h2>{title}</h2>
-        {subtitle ? <div className="muted">{subtitle}</div> : null}
-        {meta ? <div className="meta-row">{meta}</div> : null}
-      </div>
-      {extra ? <div className="page-actions">{extra}</div> : null}
-    </div>
+    <Flex justify="space-between" align="flex-start" gap={12} wrap="wrap" style={{ marginBottom: 16 }}>
+      <Space direction="vertical" size={4}>
+        <Typography.Title level={3} style={{ margin: 0 }}>{title}</Typography.Title>
+        {subtitle ? <Typography.Text type="secondary">{subtitle}</Typography.Text> : null}
+        {meta ? <Space size={[8, 4]} wrap>{meta}</Space> : null}
+      </Space>
+      {extra ? <Space wrap>{extra}</Space> : null}
+    </Flex>
   );
 }
 
 export function LoadingBlock({ text = '加载中…' }) {
   return (
-    <div className="content-loading">
-      <span className="oc-spinner small" />
-      {text}
-    </div>
+    <Flex justify="center" align="center" gap={10} style={{ padding: 30 }}>
+      <Spin size="small" />
+      <Typography.Text type="secondary">{text}</Typography.Text>
+    </Flex>
   );
 }
 
 export function ESignModal({ open, title, detail, actionLabel = '确认签署', danger = false, onClose, onConfirm }) {
-  const [password, setPassword] = useState('');
+  const [form] = Form.useForm();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setPassword('');
+      form.resetFields();
       setError('');
       setLoading(false);
     }
-  }, [open]);
+  }, [open, form]);
 
   const submit = async () => {
-    if (!password) {
-      setError('请输入登录密码');
+    let values;
+    try {
+      values = await form.validateFields();
+    } catch {
       return;
     }
     setError('');
     setLoading(true);
     try {
-      await onConfirm(password);
+      await onConfirm(values.password);
       setLoading(false);
       onClose();
     } catch (err) {
@@ -135,29 +146,33 @@ export function ESignModal({ open, title, detail, actionLabel = '确认签署', 
         </Button>,
       ]}
     >
-      <div className="modal-stack">
-        <Banner type="warn">
-          <strong>电子签名：</strong>本次操作将绑定您的账号、时间与记录哈希并写入审计追踪，请输入登录密码确认身份（等同手写签名）。
+      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Banner type="neutral">
+          <Typography.Text strong>电子签名：</Typography.Text>
+          本次操作将绑定您的账号、时间与记录哈希并写入审计追踪，请输入登录密码确认身份（等同手写签名）。
         </Banner>
         {detail}
-        <div>
-          <div className="field-label">登录密码</div>
-          <Input.Password
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onPressEnter={submit}
-            autoComplete="current-password"
-            placeholder="请输入当前登录账号密码"
-            autoFocus
-          />
-        </div>
+        <Form form={form} layout="vertical" requiredMark={false} onFinish={submit}>
+          <Form.Item
+            label="登录密码"
+            name="password"
+            rules={[{ required: true, message: '请输入登录密码' }]}
+            style={{ marginBottom: 0 }}
+          >
+            <Input.Password
+              autoComplete="current-password"
+              placeholder="请输入当前登录账号密码"
+              autoFocus
+            />
+          </Form.Item>
+        </Form>
         <FormError message={error} />
-      </div>
+      </Space>
     </Modal>
   );
 }
 
 export function ErrorAlert({ error }) {
   if (!error) return null;
-  return <Alert type="error" showIcon message={error} className="mb-12" />;
+  return <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />;
 }

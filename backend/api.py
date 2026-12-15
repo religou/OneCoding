@@ -7,6 +7,7 @@ from flask import Blueprint, Response, g, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from . import audit as audit_mod
+from . import captcha as captcha_mod
 from . import config, db, engine, security
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
@@ -190,7 +191,7 @@ def term_detail(term, user):
     }
 
 
-def list_terms(study_id, filters=None):
+def _term_filter_clause(study_id, filters=None):
     filters = filters or {}
     clauses = ['t.study_id = %s']
     params = [int(study_id)]
@@ -204,45 +205,83 @@ def list_terms(study_id, filters=None):
         clauses.append('(t.verbatim LIKE %s OR t.record_key LIKE %s)')
         like = f"%{filters['q']}%"
         params.extend([like, like])
-    rows = db.query_all(
-        f"""
-        SELECT t.*, s.status AS s_status, s.top_code AS s_top_code, s.top_name AS s_top_name,
+    return ' AND '.join(clauses), params
+
+
+def count_terms(study_id, filters=None):
+    where, params = _term_filter_clause(study_id, filters)
+    row = db.query_one(f'SELECT COUNT(*) AS c FROM terms t WHERE {where}', tuple(params))
+    return row['c'] if row else 0
+
+
+def list_terms(study_id, filters=None, limit=None, offset=0):
+    where, params = _term_filter_clause(study_id, filters)
+    sql = f"""
+        SELECT t.*, st.code AS study_code,
+          s.status AS s_status, s.top_code AS s_top_code, s.top_name AS s_top_name,
           s.top_confidence AS s_top_confidence, s.source AS s_source, s.expires_at AS s_expires_at,
           s.error AS s_error, c.code AS c_code, c.name AS c_name, c.name_zh AS c_name_zh,
           c.source AS c_source, c.review_status AS c_review_status, c.reviewed_by AS c_reviewed_by,
           c.medical_reviewed_by AS c_medical_reviewed_by, c.sponsor_approved_by AS c_sponsor_approved_by,
-          c.created_by AS c_created_by
+          c.created_by AS c_created_by, c.dict_type AS c_dict_type, c.dict_version AS c_dict_version,
+          c.pt_code AS c_pt_code, c.pt_name AS c_pt_name, c.soc_code AS c_soc_code, c.soc_name AS c_soc_name,
+          c.payload_json AS c_payload_json, d.name AS c_dict_name, d.language AS c_dict_language,
+          (SELECT q.message FROM queries q WHERE q.term_id = t.id ORDER BY q.id DESC LIMIT 1) AS latest_query_message
         FROM terms t
+        JOIN studies st ON st.id = t.study_id
         LEFT JOIN term_suggestions s ON s.term_id = t.id
         LEFT JOIN codings c ON c.id = t.current_coding_id
-        WHERE {' AND '.join(clauses)}
+        LEFT JOIN dictionaries d ON d.id = c.dict_id
+        WHERE {where}
         ORDER BY CASE WHEN t.context_json LIKE %s THEN 0 ELSE 1 END,
           CASE t.status WHEN 'pending' THEN 0 WHEN 'returned' THEN 1 WHEN 'coded' THEN 2 ELSE 3 END, t.id
-        """,
-        tuple(params + ['%"sae":true%']),
-    )
+        """
+    query_params = params + ['%"sae":true%']
+    if limit is not None:
+        sql += ' LIMIT %s OFFSET %s'
+        query_params.extend([int(limit), int(offset)])
+    rows = db.query_all(sql, tuple(query_params))
     result = []
     now = db.now()
     for r in rows:
         sug_status = r['s_status'] or 'none'
         if sug_status == 'ready' and r['s_expires_at'] and r['s_expires_at'] < now:
             sug_status = 'expired'
-        result.append({
-            'id': r['id'], 'recordKey': r['record_key'], 'form': r['form'],
-            'formLabel': FORM_LABELS.get(r['form'], r['form']),
-            'verbatim': r['verbatim'], 'context': engine.parse_json(r['context_json'], {}),
-            'status': r['status'], 'reviewStage': r['review_stage'], 'createdAt': r['created_at'],
-            'updatedAt': r['updated_at'],
-            'suggestion': {
-                'status': sug_status, 'topCode': r['s_top_code'], 'topName': r['s_top_name'],
-                'topConfidence': r['s_top_confidence'], 'source': r['s_source'], 'error': r['s_error'],
-            },
-            'coding': {
+        coding = None
+        if r['c_code']:
+            payload = engine.parse_json(r['c_payload_json'], {}) if r['c_payload_json'] else {}
+            coding = {
                 'code': r['c_code'], 'name': r['c_name'], 'nameZh': r['c_name_zh'], 'source': r['c_source'],
                 'reviewStatus': r['c_review_status'], 'createdBy': r['c_created_by'],
                 'reviewedBy': r['c_reviewed_by'], 'medicalReviewedBy': r['c_medical_reviewed_by'],
                 'sponsorApprovedBy': r['c_sponsor_approved_by'],
-            } if r['c_code'] else None,
+                'dictType': r['c_dict_type'], 'dictName': r['c_dict_name'],
+                'dictVersion': r['c_dict_version'], 'dictLanguage': r['c_dict_language'],
+                'lltName': payload.get('lltNameZh') or payload.get('lltName') or r['c_name_zh'] or r['c_name'],
+                'lltCode': payload.get('lltCode') or r['c_code'],
+                'ptName': payload.get('ptNameZh') or payload.get('ptName') or r['c_pt_name'],
+                'ptCode': payload.get('ptCode') or r['c_pt_code'],
+                'hltName': payload.get('hltNameZh') or payload.get('hltName'),
+                'hltCode': payload.get('hltCode'),
+                'hlgtName': payload.get('hlgtNameZh') or payload.get('hlgtName'),
+                'hlgtCode': payload.get('hlgtCode'),
+                'socName': payload.get('socNameZh') or payload.get('socName') or r['c_soc_name'],
+                'socCode': payload.get('socCode') or r['c_soc_code'],
+                'primarySocCode': payload.get('primarySocCode') or payload.get('socCode') or r['c_soc_code'],
+            }
+        result.append({
+            'id': r['id'], 'recordKey': r['record_key'], 'form': r['form'],
+            'formLabel': FORM_LABELS.get(r['form'], r['form']),
+            'studyCode': r['study_code'],
+            'verbatim': r['verbatim'], 'context': engine.parse_json(r['context_json'], {}),
+            'status': r['status'], 'reviewStage': r['review_stage'], 'createdAt': r['created_at'],
+            'updatedAt': r['updated_at'],
+            'latestQueryMessage': r['latest_query_message'],
+            'suggestion': {
+                'status': sug_status, 'topCode': r['s_top_code'], 'topName': r['s_top_name'],
+                'topConfidence': r['s_top_confidence'], 'source': r['s_source'], 'error': r['s_error'],
+            },
+            'coding': coding,
         })
     return result
 
@@ -487,9 +526,16 @@ def _teardown(exc):
         g.conn = None
 
 
+@api_bp.route('/captcha', methods=['GET'])
+def get_captcha():
+    return json_response({'ok': True, **captcha_mod.create_challenge(client_ip())})
+
+
 @api_bp.route('/login', methods=['POST'])
 def login():
     body = body_json()
+    if not captcha_mod.verify_and_consume(body.get('captchaId'), body.get('captchaCode')):
+        raise HttpError(400, '验证码错误或已过期，请刷新后重试')
     username = str(body.get('username') or '').strip()
     password = str(body.get('password') or '')
     row = db.query_one(
@@ -649,12 +695,29 @@ def study_unlock(study_id):
 def study_terms(study_id):
     user = _require_user()
     study = get_owned_study(user, study_id)
-    terms = list_terms(study['id'], {
+    filters = {
         'status': request.args.get('status', ''),
         'form': request.args.get('form', ''),
         'q': request.args.get('q', ''),
-    })
-    return json_response({'ok': True, 'terms': terms})
+    }
+    page_raw = request.args.get('page')
+    page_size_raw = request.args.get('pageSize')
+    if page_raw is not None or page_size_raw is not None:
+        try:
+            page = int(page_raw or 1)
+            page_size = int(page_size_raw or 20)
+        except (TypeError, ValueError):
+            raise HttpError(400, '分页参数无效')
+        if page < 1 or page_size < 1:
+            raise HttpError(400, '分页参数无效')
+        page_size = min(page_size, 100)
+        total = count_terms(study['id'], filters)
+        terms = list_terms(study['id'], filters, limit=page_size, offset=(page - 1) * page_size)
+        return json_response({
+            'ok': True, 'terms': terms, 'total': total, 'page': page, 'pageSize': page_size,
+        })
+    terms = list_terms(study['id'], filters)
+    return json_response({'ok': True, 'terms': terms, 'total': len(terms)})
 
 
 @api_bp.route('/studies/<int:study_id>/terms/import', methods=['POST'])
@@ -1067,8 +1130,12 @@ def dictionary_search_api(study_id):
 @api_bp.route('/dictionaries', methods=['GET'])
 def dictionaries_list():
     user = _require_user()
+    require_role(user, ['admin'])
     rows = db.query_all(
-        'SELECT d.*, t.name AS tenant_name FROM dictionaries d JOIN tenants t ON t.id = d.tenant_id '
+        'SELECT d.*, t.name AS tenant_name, u.display_name AS creator_name '
+        'FROM dictionaries d '
+        'JOIN tenants t ON t.id = d.tenant_id '
+        'LEFT JOIN users u ON u.id = d.created_by '
         'WHERE d.tenant_id = %s ORDER BY d.id',
         (user['tenantId'],),
     )
@@ -1081,6 +1148,7 @@ def dictionaries_list():
             count = db.query_one('SELECT COUNT(*) AS c FROM whodrug_drugs WHERE dict_id = %s', (d['id'],))['c']
         item = dict(d)
         item['is_demo'] = bool(item['is_demo'])
+        item['creatorName'] = item.pop('creator_name', None) or '系统管理员'
         item['termCount'] = count
         dicts.append(item)
     return json_response({'ok': True, 'dictionaries': dicts})

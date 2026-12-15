@@ -165,14 +165,14 @@ def seed_if_empty():
             )
 
         meddra_dict_id = db.execute(
-            "INSERT INTO dictionaries (tenant_id, type, version, language, name, source, is_demo, created_at) "
-            "VALUES (%s, 'meddra', '28.0', 'zh+en', 'MedDRA 28.0（演示数据）', 'demo-seed', 1, %s)",
-            (tenant_id, ts),
+            "INSERT INTO dictionaries (tenant_id, type, version, language, name, source, created_by, is_demo, created_at) "
+            "VALUES (%s, 'meddra', '28.0', 'zh+en', 'MedDRA 28.0（演示数据）', 'demo-seed', %s, 1, %s)",
+            (tenant_id, user_ids['admin'], ts),
         )
         whodrug_dict_id = db.execute(
-            "INSERT INTO dictionaries (tenant_id, type, version, language, name, source, is_demo, created_at) "
-            "VALUES (%s, 'whodrug', '2026 Mar B3/C3', 'zh+en', 'WHODrug Global 2026 Mar（演示数据）', 'demo-seed', 1, %s)",
-            (tenant_id, ts),
+            "INSERT INTO dictionaries (tenant_id, type, version, language, name, source, created_by, is_demo, created_at) "
+            "VALUES (%s, 'whodrug', '2026 Mar B3/C3', 'zh+en', 'WHODrug Global 2026 Mar（演示数据）', 'demo-seed', %s, 1, %s)",
+            (tenant_id, user_ids['admin'], ts),
         )
 
         pt_codes = {}

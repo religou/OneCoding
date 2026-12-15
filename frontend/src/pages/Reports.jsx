@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Col, Empty, Progress, Row, Table, Spin, message } from 'antd';
+import { Button, Card, Col, Empty, Flex, Progress, Row, Space, Statistic, Table, Tag, Typography, message, theme } from 'antd';
 import { api } from '../api.js';
 import { useApp } from '../AppContext.js';
 import { SOURCE_LABELS, STATUS_LABELS, fmtDate } from '../constants.js';
-import { ErrorAlert, PageHeader, SoftTag } from '../common.jsx';
+import { ErrorAlert, LoadingBlock, PageHeader, SoftTag } from '../common.jsx';
 
 const EXPORTS = [
   { type: 'coding', title: '编码结果明细（CSV）', desc: '每条术语当前正式编码、词典版本、提交/复核人员与时间。' },
@@ -16,6 +16,7 @@ const EXPORTS = [
 
 export default function Reports() {
   const { studyId } = useApp();
+  const { token } = theme.useToken();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -48,9 +49,7 @@ export default function Reports() {
     message.success('已发起导出，导出操作已写入审计日志');
   };
 
-  if (loading && !data) {
-    return <div className="content-loading"><Spin size="small" /> 加载中…</div>;
-  }
+  if (loading && !data) return <LoadingBlock />;
   if (error && !data) return <ErrorAlert error={error} />;
   if (!data) return null;
 
@@ -61,94 +60,135 @@ export default function Reports() {
     {
       title: '术语',
       key: 'term',
-      render: (_, c) => <span><span className="mono">{c.recordKey}</span> {c.verbatim}</span>,
+      render: (_, c) => (
+        <Space size={4}>
+          <Typography.Text code>{c.recordKey}</Typography.Text>
+          <Typography.Text>{c.verbatim}</Typography.Text>
+        </Space>
+      ),
     },
     {
       title: '编码',
       key: 'code',
-      render: (_, c) => <span><span className="mono">{c.code}</span> {c.nameZh || c.name}</span>,
+      render: (_, c) => (
+        <Space size={4}>
+          <Typography.Text code>{c.code}</Typography.Text>
+          <Typography.Text>{c.nameZh || c.name}</Typography.Text>
+        </Space>
+      ),
     },
     { title: '来源', dataIndex: 'source', render: (v) => SOURCE_LABELS[v] || v, width: 130 },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 90,
+      width: 100,
       render: (v) => (
         <SoftTag color={v === 'active' ? 'green' : 'default'}>
           {v === 'active' ? '现行' : v === 'superseded' ? '已被替代' : v === 'invalid' ? '已失效' : v}
         </SoftTag>
       ),
     },
-    { title: '时间', dataIndex: 'createdAt', width: 160, render: (v) => <span className="muted small nowrap">{fmtDate(v)}</span> },
+    {
+      title: '时间',
+      dataIndex: 'createdAt',
+      width: 170,
+      render: (v) => (
+        <Typography.Text type="secondary" style={{ whiteSpace: 'nowrap' }}>{fmtDate(v)}</Typography.Text>
+      ),
+    },
   ];
 
   return (
-    <div>
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <PageHeader
         title="报表与导出"
         subtitle={`${s.code} · ${s.name}`}
         extra={<Button onClick={load} loading={loading}>刷新</Button>}
       />
 
-      <Row gutter={[12, 12]} className="kpi-row">
+      <Row gutter={[12, 12]}>
         <Col xs={12} lg={6}>
-          <div className="kpi"><div className="label">术语总数</div><div className="value">{st.total}</div></div>
+          <Card size="small"><Statistic title="术语总数" value={st.total} /></Card>
         </Col>
         <Col xs={12} lg={6}>
-          <div className="kpi accent"><div className="label">编码覆盖率</div><div className="value">{st.codingCoverage}%</div></div>
+          <Card size="small"><Statistic title="编码覆盖率" value={st.codingCoverage} suffix="%" valueStyle={{ color: token.colorPrimary }} /></Card>
         </Col>
         <Col xs={12} lg={6}>
-          <div className="kpi good"><div className="label">已复核 / 已锁定</div><div className="value">{st.byStatus.reviewed + st.byStatus.locked}</div></div>
+          <Card size="small">
+            <Statistic title="已复核 / 已锁定" value={st.byStatus.reviewed + st.byStatus.locked} valueStyle={{ color: token.colorSuccess }} />
+          </Card>
         </Col>
         <Col xs={12} lg={6}>
-          <div className={`kpi ${st.openQueries ? 'danger' : ''}`}><div className="label">未关闭质疑</div><div className="value">{st.openQueries}</div></div>
+          <Card size="small">
+            <Statistic
+              title="未关闭质疑"
+              value={st.openQueries}
+              valueStyle={st.openQueries ? { color: token.colorError } : undefined}
+            />
+          </Card>
         </Col>
       </Row>
 
       <Card
-        className="oc-card"
-        style={{ marginBottom: 16 }}
         title="导出中心"
-        extra={<span className="muted small">每次导出均记录审计日志；CSV 使用 UTF-8 BOM 编码</span>}
+        extra={<Typography.Text type="secondary">每次导出均记录审计日志；CSV 使用 UTF-8 BOM 编码</Typography.Text>}
       >
-        <div className="export-grid">
+        <Row gutter={[12, 12]}>
           {EXPORTS.map((x) => (
-            <div className="export-card" key={x.type}>
-              <h3>{x.title}</h3>
-              <p>{x.desc}</p>
-              <div><Button size="small" type="primary" onClick={() => triggerExport(x.type)}>导出 CSV</Button></div>
-            </div>
+            <Col xs={24} md={12} xl={8} key={x.type}>
+              <Card
+                size="small"
+                style={{ height: '100%' }}
+                styles={{ body: { display: 'flex', flexDirection: 'column', height: '100%', gap: 8 } }}
+              >
+                <Typography.Text strong>{x.title}</Typography.Text>
+                <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+                  {x.desc}
+                </Typography.Paragraph>
+                <div style={{ marginTop: 'auto' }}>
+                  <Button size="small" type="primary" onClick={() => triggerExport(x.type)}>导出 CSV</Button>
+                </div>
+              </Card>
+            </Col>
           ))}
-        </div>
+        </Row>
       </Card>
 
-      <div className="two-col">
-        <Card className="oc-card" title="最近编码记录" styles={{ body: { padding: 0 } }}>
-          <Table
-            rowKey="id"
-            size="small"
-            columns={codingColumns}
-            dataSource={data.recentCodings || []}
-            pagination={false}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无编码记录" /> }}
-          />
-        </Card>
-        <Card className="oc-card" title="状态汇总">
-          <div className="pill-row">
-            {Object.entries(st.byStatus).map(([k, v]) => (
-              <span className="chip" key={k}><b>{STATUS_LABELS[k] || k}</b> {v}</span>
-            ))}
-          </div>
-          <div style={{ marginTop: 12 }}>
-            <div className="muted small" style={{ marginBottom: 6 }}>编码进度</div>
-            <Progress percent={Math.min(100, st.codingCoverage)} showInfo={false} strokeColor="#0e7c86" />
-          </div>
-          <div className="pill-row" style={{ marginTop: 12 }}>
-            <span className="chip"><b>质疑总数</b> {st.totalQueries}</span>
-            <span className="chip"><b>未关闭</b> {st.openQueries}</span>
-          </div>
-        </Card>
-      </div>
-    </div>
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={14}>
+          <Card title="最近编码记录" styles={{ body: { padding: 0 } }}>
+            <Table
+              rowKey="id"
+              size="small"
+              columns={codingColumns}
+              dataSource={data.recentCodings || []}
+              pagination={false}
+              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无编码记录" /> }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} xl={10}>
+          <Card title="状态汇总">
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Flex wrap="wrap" gap={6}>
+                {Object.entries(st.byStatus).map(([k, v]) => (
+                  <Tag key={k}>
+                    <Typography.Text strong>{STATUS_LABELS[k] || k}</Typography.Text> {v}
+                  </Tag>
+                ))}
+              </Flex>
+              <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                <Typography.Text type="secondary">编码进度</Typography.Text>
+                <Progress percent={Math.min(100, st.codingCoverage)} showInfo={false} />
+              </Space>
+              <Space wrap size={6}>
+                <Tag><Typography.Text strong>质疑总数</Typography.Text> {st.totalQueries}</Tag>
+                <Tag><Typography.Text strong>未关闭</Typography.Text> {st.openQueries}</Tag>
+              </Space>
+            </Space>
+          </Card>
+        </Col>
+      </Row>
+    </Space>
   );
 }

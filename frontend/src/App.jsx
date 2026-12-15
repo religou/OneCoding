@@ -1,8 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Button, Empty, Layout, Menu, Select, message } from 'antd';
+import { Avatar, Button, Card, Dropdown, Empty, Flex, Layout, Menu, Space, Spin, Typography, message, theme } from 'antd';
 import {
   DashboardOutlined,
+  DatabaseOutlined,
+  DownOutlined,
   DownloadOutlined,
   EditOutlined,
   HistoryOutlined,
@@ -12,7 +14,6 @@ import {
   SearchOutlined,
   SettingOutlined,
   SwapOutlined,
-  UnorderedListOutlined,
 } from '@ant-design/icons';
 import { api, setUnauthorizedHandler } from './api.js';
 import { AppContext } from './AppContext.js';
@@ -20,8 +21,9 @@ import { VIEW_TITLES } from './constants.js';
 import LoginPage from './pages/LoginPage.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Workbench from './pages/Workbench.jsx';
-import Terms from './pages/Terms.jsx';
+import WorkbenchStudies from './pages/WorkbenchStudies.jsx';
 import Dictionary from './pages/Dictionary.jsx';
+import OfficialDictionaries from './pages/OfficialDictionaries.jsx';
 import Queries from './pages/Queries.jsx';
 import Synonyms from './pages/Synonyms.jsx';
 import Reports from './pages/Reports.jsx';
@@ -32,8 +34,8 @@ import AiSettings from './pages/AiSettings.jsx';
 const NAV_ITEMS = [
   { key: 'dashboard', label: '工作概览', icon: <DashboardOutlined />, path: '/dashboard' },
   { key: 'workbench', label: '编码工作台', icon: <EditOutlined />, path: '/workbench' },
-  { key: 'terms', label: '术语队列', icon: <UnorderedListOutlined />, path: '/terms' },
   { key: 'dictionary', label: '词典检索', icon: <SearchOutlined />, path: '/dictionary' },
+  { key: 'dictionaries', label: '官方词典管理', icon: <DatabaseOutlined />, path: '/dictionaries', roles: ['admin'] },
   { key: 'queries', label: '质疑管理', icon: <QuestionCircleOutlined />, path: '/queries' },
   { key: 'synonyms', label: '同义词管理', icon: <SwapOutlined />, path: '/synonyms' },
   { key: 'reports', label: '报表与导出', icon: <DownloadOutlined />, path: '/reports' },
@@ -46,19 +48,15 @@ function Shell() {
   const ctx = useContext(AppContext);
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, studies, studyId, setStudyId, logout, study } = ctx;
+  const { token } = theme.useToken();
+  const { user, studyId, logout } = ctx;
 
   const activeKey = NAV_ITEMS.find((n) => location.pathname.startsWith(n.path))?.key || 'dashboard';
   const visibleNav = NAV_ITEMS.filter((n) => !n.roles || n.roles.includes(user.role));
-  const isDemo = study && ((study.meddra && study.meddra.isDemo) || (study.whodrug && study.whodrug.isDemo));
 
   const onMenuClick = ({ key }) => {
     const item = NAV_ITEMS.find((n) => n.key === key);
     if (item) navigate(item.path);
-  };
-
-  const onStudyChange = (id) => {
-    setStudyId(id);
   };
 
   const doLogout = async () => {
@@ -71,68 +69,106 @@ function Shell() {
   };
 
   return (
-    <Layout className="app-layout">
-      <Layout.Sider width={226} className="app-sider">
-        <div className="brand">
-          <div className="brand-mark">OC</div>
-          <div>
-            <div className="brand-name">OneCoding</div>
-            <div className="brand-sub">医学编码系统</div>
-          </div>
-        </div>
-        <Menu
-          mode="inline"
-          theme="dark"
-          className="side-nav"
-          selectedKeys={[activeKey]}
-          items={visibleNav.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
-          onClick={onMenuClick}
-        />
-        <div className="sidebar-footer">
-          <div className="user-box">
-            <strong>{user.displayName}</strong>
-            <span>{user.roleLabel} · {user.tenantName || ''}</span>
-          </div>
-          <Button ghost className="logout-btn" icon={<LogoutOutlined />} onClick={doLogout} block>
-            退出登录
-          </Button>
-        </div>
+    <Layout style={{ minHeight: '100vh' }}>
+      <Layout.Sider
+        width={220}
+        theme="light"
+        breakpoint="lg"
+        collapsedWidth={0}
+        style={{
+          borderInlineEnd: `1px solid ${token.colorBorderSecondary}`,
+          height: '100vh',
+          position: 'sticky',
+          top: 0,
+        }}
+      >
+        <Flex vertical style={{ height: '100%' }}>
+          <Flex align="center" gap={10} style={{ padding: '16px 20px' }}>
+            <Avatar shape="square" size={36} src="/onecoding-icon.png" alt="OneCoding" style={{ flexShrink: 0 }} />
+            <Space direction="vertical" size={0}>
+              <Typography.Text strong style={{ fontSize: 16 }}>OneCoding</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>医学编码系统</Typography.Text>
+            </Space>
+          </Flex>
+          <Menu
+            mode="inline"
+            selectedKeys={[activeKey]}
+            items={visibleNav.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
+            onClick={onMenuClick}
+            style={{ flex: 1, overflow: 'auto', borderInlineEnd: 0 }}
+          />
+        </Flex>
       </Layout.Sider>
-      <Layout className="app-main">
-        <Layout.Header className="topbar">
-          <div className="topbar-left">
-            <h1>{VIEW_TITLES[activeKey] || 'OneCoding'}</h1>
-            {study ? <span className="study-tag">{study.code}</span> : null}
-          </div>
-          <div className="topbar-right">
-            <span className="switcher-label">当前研究</span>
-            <Select
-              className="study-switcher"
-              value={studyId || undefined}
-              placeholder="选择研究"
-              disabled={studies.length === 0}
-              onChange={onStudyChange}
-              options={studies.map((s) => ({
-                value: s.id,
-                label: `${s.code} · ${s.name}${s.status === 'locked' ? ' [已锁库]' : ''}`,
-              }))}
-              popupMatchSelectWidth={false}
-              style={{ minWidth: 280 }}
-            />
-          </div>
+      <Layout>
+        <Layout.Header
+          style={{
+            background: token.colorBgContainer,
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            paddingInline: 24,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            position: 'sticky',
+            top: 0,
+            zIndex: 10,
+          }}
+        >
+          <Typography.Title level={5} style={{ margin: 0 }}>{VIEW_TITLES[activeKey] || 'OneCoding'}</Typography.Title>
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                {
+                  key: 'profile',
+                  disabled: true,
+                  style: { cursor: 'default' },
+                  label: (
+                    <Flex vertical gap={0} style={{ padding: '2px 0' }}>
+                      <Typography.Text strong style={{ color: token.colorText }}>{user.displayName}</Typography.Text>
+                      <Typography.Text style={{ fontSize: 12, color: token.colorTextSecondary }}>
+                        {user.roleLabel}{user.tenantName ? ` · ${user.tenantName}` : ''}
+                      </Typography.Text>
+                    </Flex>
+                  ),
+                },
+                { type: 'divider' },
+                {
+                  key: 'logout',
+                  icon: <LogoutOutlined />,
+                  label: '退出登录',
+                  onClick: doLogout,
+                },
+              ],
+            }}
+          >
+            <Button type="text" style={{ height: 40, paddingInline: 8 }}>
+              <Flex align="center" gap={8}>
+                <Avatar size={28} style={{ background: token.colorPrimary }}>
+                  {user.displayName ? user.displayName.slice(0, 1) : 'U'}
+                </Avatar>
+                <Space size={4}>
+                  <Typography.Text>{user.displayName}</Typography.Text>
+                  <DownOutlined style={{ fontSize: 10, color: token.colorTextSecondary }} />
+                </Space>
+              </Flex>
+            </Button>
+          </Dropdown>
         </Layout.Header>
-        {isDemo ? (
-          <div className="demo-banner">
-            <strong>演示词典数据：</strong>系统当前使用内置演示 MedDRA / WHO Drug 数据用于流程验证，不可用于真实临床试验编码；正式使用前须导入已授权词典并通过验证。
-          </div>
-        ) : null}
-        <Layout.Content className="content">
+        <Layout.Content style={{ padding: 24 }}>
           {studyId ? (
             <Outlet />
           ) : (
-            <div className="card">
-              <Empty description={<span><strong>暂无可用研究</strong><br />请联系管理员分配研究权限。</span>} />
-            </div>
+            <Card>
+              <Empty
+                description={(
+                  <Space direction="vertical" size={4}>
+                    <Typography.Text strong>暂无可用研究</Typography.Text>
+                    <Typography.Text type="secondary">请联系管理员分配研究权限。</Typography.Text>
+                  </Space>
+                )}
+              />
+            </Card>
           )}
         </Layout.Content>
       </Layout>
@@ -183,8 +219,12 @@ export default function App() {
     return me;
   }, [applySession]);
 
-  const login = useCallback(async (username, password) => {
-    await api('/api/login', { method: 'POST', body: { username, password }, allow401: true });
+  const login = useCallback(async (username, password, captchaId, captchaCode) => {
+    await api('/api/login', {
+      method: 'POST',
+      body: { username, password, captchaId, captchaCode },
+      allow401: true,
+    });
     const me = await api('/api/me');
     applySession(me, false);
     return me.user;
@@ -226,10 +266,10 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="boot-loading">
-        <span className="oc-spinner" />
-        <span>加载中…</span>
-      </div>
+      <Flex justify="center" align="center" gap={10} style={{ minHeight: '100vh' }}>
+        <Spin />
+        <Typography.Text type="secondary">加载中…</Typography.Text>
+      </Flex>
     );
   }
 
@@ -247,9 +287,11 @@ export default function App() {
         <Route element={<Shell />}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="workbench" element={<Workbench />} />
-          <Route path="terms" element={<Terms />} />
+          <Route path="workbench" element={<WorkbenchStudies />} />
+          <Route path="workbench/:studyId" element={<Workbench />} />
+          <Route path="terms" element={<Navigate to={studyId ? `/workbench/${studyId}` : '/workbench'} replace />} />
           <Route path="dictionary" element={<Dictionary />} />
+          <Route path="dictionaries" element={user.role === 'admin' ? <OfficialDictionaries /> : <Navigate to="/dashboard" replace />} />
           <Route path="queries" element={<Queries />} />
           <Route path="synonyms" element={<Synonyms />} />
           <Route path="reports" element={<Reports />} />

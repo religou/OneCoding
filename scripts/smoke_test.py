@@ -8,6 +8,13 @@ from urllib.parse import quote
 import pymysql
 import requests
 
+for _stream in (sys.stdout, sys.stderr):
+    if not _stream.isatty() and hasattr(_stream, 'reconfigure'):
+        try:
+            _stream.reconfigure(encoding='utf-8')
+        except Exception:
+            pass
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.environ.get('SMOKE_PORT', '3199'))
 BASE = f'http://127.0.0.1:{PORT}'
@@ -40,8 +47,37 @@ class Client:
             raise RuntimeError(f'{method} {api_path} -> HTTP {status} {data}')
         return data
 
+    def _read_captcha_code(self, captcha_id):
+        conn = pymysql.connect(
+            host=os.environ.get('ONECODING_DB_HOST', '127.0.0.1'),
+            port=int(os.environ.get('ONECODING_DB_PORT', '3306')),
+            user=os.environ.get('ONECODING_DB_USER', 'root'),
+            password=os.environ.get('ONECODING_DB_PASSWORD', ''),
+            database=DB_NAME,
+            charset='utf8mb4',
+            autocommit=True,
+            cursorclass=pymysql.cursors.DictCursor,
+            connect_timeout=8,
+        )
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT code FROM captcha_challenges WHERE id = %s', (captcha_id,))
+                row = cur.fetchone()
+                return row['code'] if row else None
+        finally:
+            conn.close()
+
     def login(self, username, password):
-        self.ok('POST', '/api/login', {'username': username, 'password': password})
+        cap = self.ok('GET', '/api/captcha')
+        code = self._read_captcha_code(cap['captchaId'])
+        if not code:
+            raise RuntimeError('无法读取验证码挑战')
+        self.ok('POST', '/api/login', {
+            'username': username,
+            'password': password,
+            'captchaId': cap['captchaId'],
+            'captchaCode': code,
+        })
         return self
 
 
@@ -117,6 +153,23 @@ def main():
         anon = Client()
         status, _, _ = anon.req('GET', '/api/studies/1/terms')
         check(status == 401, '未登录访问 API 返回 401')
+
+        status, data, _ = anon.req('POST', '/api/login', {'username': 'admin', 'password': 'admin123'})
+        check(status == 400 and '验证码' in (data.get('error') or ''), '缺少验证码的登录请求被拒绝（400）')
+        cap = anon.ok('GET', '/api/captcha')
+        check(bool(cap.get('captchaId')) and str(cap.get('image', '')).startswith('data:image/svg+xml;base64,'),
+              '获取图形验证码成功（SVG data URL）')
+        status, _, _ = anon.req('POST', '/api/login', {
+            'username': 'admin', 'password': 'admin123',
+            'captchaId': cap['captchaId'], 'captchaCode': '0000',
+        })
+        check(status == 400, '错误验证码登录被拒绝（400）')
+        cap_code = anon._read_captcha_code(cap['captchaId'])
+        status, _, _ = anon.req('POST', '/api/login', {
+            'username': 'admin', 'password': 'admin123',
+            'captchaId': cap['captchaId'], 'captchaCode': cap_code,
+        })
+        check(status == 400, '验证码一次性消费，失败后不可复用')
 
         admin = Client().login('admin', 'admin123')
         manager = Client().login('manager', 'manager123')
@@ -240,6 +293,15 @@ def main():
         check(good_import['imported'] == 1, '合法 CSV 导入成功（1 条）')
         wait_suggestion(coder, good_import['termIds'][0])
 
+        paged = coder.ok('GET', '/api/studies/1/terms?page=1&pageSize=5')
+        check(len(paged['terms']) == 5 and paged['total'] >= 6 and paged['page'] == 1,
+              '术语列表分页返回每页数据与总数')
+        paged2 = coder.ok('GET', '/api/studies/1/terms?page=2&pageSize=5')
+        check({t['id'] for t in paged['terms']}.isdisjoint({t['id'] for t in paged2['terms']}),
+              '术语列表分页结果不重复')
+        status, _, _ = coder.req('GET', '/api/studies/1/terms?page=0&pageSize=5')
+        check(status == 400, '术语列表非法分页参数被拒绝（400）')
+
         status, _, _ = manager.req('PUT', '/api/studies/1', {'aiMode': 'auto'})
         check(status == 400, '自动编码模式被拒绝（须完成验证与变更控制）')
         manager.ok('PUT', '/api/studies/1', {'reviewLevel': 'coder_reviewer', 'aiMode': 'suggestion'})
@@ -310,6 +372,15 @@ def main():
         check(status == 403, '非管理员不可查看 AI 配置（403）')
         admin_ai = admin.ok('GET', '/api/settings/ai')
         check(bool(admin_ai['ai']) and 'apiKey' not in admin_ai['ai'], '管理员获取 AI 配置且不回显 API Key')
+        status, _, _ = coder.req('GET', '/api/dictionaries')
+        check(status == 403, '非管理员不可查看官方词典列表（403）')
+        admin_dicts = admin.ok('GET', '/api/dictionaries')
+        check(
+            len(admin_dicts['dictionaries']) >= 2
+            and all({'type', 'version', 'language', 'termCount', 'is_demo', 'creatorName'}.issubset(d.keys())
+                    for d in admin_dicts['dictionaries']),
+            '管理员获取官方词典版本列表（含创建人与术语数）',
+        )
 
         print(f'\n冒烟测试全部通过：{passed} 项断言', flush=True)
     except Exception as exc:
